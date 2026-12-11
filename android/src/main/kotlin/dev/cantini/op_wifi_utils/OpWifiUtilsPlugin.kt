@@ -213,16 +213,94 @@ class OpWifiUtilsPlugin : FlutterPlugin, MethodCallHandler {
       }
     }
 
-    val wifiManager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-    val ssid = wifiManager.connectionInfo.ssid?.removePrefix("\"")?.removeSuffix("\"") // Remove quotes
-    if (ssid == null || ssid == "<unknown ssid>") {
-      Handler(Looper.getMainLooper()).post {
-        result.error("UNKNOWN_CURRENT_SSID", "Could not determine current SSID", null)
-      }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      getCurrentSsidFromConnectivityManager(result)
       return
     }
+
+    @Suppress("DEPRECATION")
+    val wifiManager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+    @Suppress("DEPRECATION")
+    deliverSsid(normalizeSsid(wifiManager.connectionInfo.ssid), result)
+  }
+
+  /**
+   * Android 12+ (S): WifiManager.getConnectionInfo() is deprecated; WifiInfo is
+   * obtained via ConnectivityManager as NetworkCapabilities.transportInfo.
+   * getNetworkCapabilities(Network) may return a redacted SSID, in which case we
+   * fall back to a NetworkCallback registered with FLAG_INCLUDE_LOCATION_INFO.
+   */
+  @androidx.annotation.RequiresApi(Build.VERSION_CODES.S)
+  private fun getCurrentSsidFromConnectivityManager(result: Result) {
+    val cm = connectivityManager
+    if (cm == null) {
+      deliverSsid(null, result)
+      return
+    }
+
+    // Prefer the network bound via connectToWifi (WifiNetworkSpecifier networks
+    // are usually not the default network), then the default network.
+    val candidates = listOfNotNull(cm.boundNetworkForProcess, cm.activeNetwork).distinct()
+    for (network in candidates) {
+      val ssid = ssidFromCapabilities(cm.getNetworkCapabilities(network))
+      if (ssid != null) {
+        deliverSsid(ssid, result)
+        return
+      }
+    }
+
+    val mainHandler = Handler(Looper.getMainLooper())
+    val resultHandled = AtomicBoolean(false)
+    val request = NetworkRequest.Builder()
+      .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+      .build()
+
+    lateinit var callback: ConnectivityManager.NetworkCallback
+    val finish: (String?) -> Unit = { ssid ->
+      if (resultHandled.compareAndSet(false, true)) {
+        try { cm.unregisterNetworkCallback(callback) } catch (_: Exception) {}
+        deliverSsid(ssid, result)
+      }
+    }
+
+    callback = object : ConnectivityManager.NetworkCallback(FLAG_INCLUDE_LOCATION_INFO) {
+      override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+        val ssid = ssidFromCapabilities(capabilities)
+        if (ssid != null) finish(ssid)
+      }
+    }
+
+    try {
+      cm.registerNetworkCallback(request, callback, mainHandler)
+    } catch (e: Exception) {
+      Log.w("OpWifiUtils", "registerNetworkCallback for SSID failed: $e")
+      resultHandled.set(true)
+      deliverSsid(null, result)
+      return
+    }
+
+    mainHandler.postDelayed({ finish(null) }, 2000)
+  }
+
+  @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
+  private fun ssidFromCapabilities(capabilities: NetworkCapabilities?): String? {
+    if (capabilities == null || !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return null
+    val wifiInfo = capabilities.transportInfo as? android.net.wifi.WifiInfo ?: return null
+    return normalizeSsid(wifiInfo.ssid)
+  }
+
+  private fun normalizeSsid(raw: String?): String? {
+    val ssid = raw?.removePrefix("\"")?.removeSuffix("\"")
+    return if (ssid.isNullOrEmpty() || ssid == WifiManager.UNKNOWN_SSID || ssid == "<unknown ssid>") null else ssid
+  }
+
+  private fun deliverSsid(ssid: String?, result: Result) {
     Handler(Looper.getMainLooper()).post {
-      result.success(ssid)
+      if (ssid == null) {
+        result.error("UNKNOWN_CURRENT_SSID", "Could not determine current SSID", null)
+      } else {
+        result.success(ssid)
+      }
     }
   }
 }
