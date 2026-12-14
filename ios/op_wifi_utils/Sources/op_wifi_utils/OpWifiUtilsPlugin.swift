@@ -75,6 +75,8 @@ public class SwiftOpWifiUtilsPlugin: NSObject, FlutterPlugin {
             // Map using rawValue to support older SDKs
             let code = e.code
 
+            NSLog("[OpWifiUtils] NEHotspotConfigurationError code: \(code)");
+
             if code == NEHotspotConfigurationError.alreadyAssociated.rawValue {
               result(true); return
             }
@@ -92,9 +94,11 @@ public class SwiftOpWifiUtilsPlugin: NSObject, FlutterPlugin {
             if code == NEHotspotConfigurationError.pending.rawValue ||
               code == NEHotspotConfigurationError.systemConfiguration.rawValue {
               // OS busy / Wi-Fi off / another join in progress
+              NSLog("[OpWifiUtils] NEHotspotConfigurationError pending/systemConfiguration (OS busy / Wi-Fi off / another join in progress)");
               result(FlutterError(code: "UNAVAILABLE", message: e.localizedDescription, details: nil)); return
             }
             if code == 8 {
+              NSLog("[OpWifiUtils] NEHotspotConfigurationError code 8 encountered");
               result(FlutterError(code: "UNAVAILABLE", message: e.localizedDescription, details: nil)); return
             }
 
@@ -107,6 +111,7 @@ public class SwiftOpWifiUtilsPlugin: NSObject, FlutterPlugin {
             result(FlutterError(code: "INVALID_PASSWORD", message: e.localizedDescription, details: nil)); return
           }
           if e.code == errorInternal8 {
+            NSLog("[OpWifiUtils] Legacy errorInternal8 encountered");
             result(FlutterError(code: "UNAVAILABLE", message: e.localizedDescription, details: nil)); return
           }
 
