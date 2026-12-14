@@ -46,13 +46,11 @@ public class SwiftOpWifiUtilsPlugin: NSObject, FlutterPlugin {
     config.joinOnce = joinOnce
 
     
-    #if DEBUG
-      // Quick visibility: is there a stored profile right now?
-      // NEHotspotConfigurationManager.shared.getConfiguredSSIDs { configured in
-      //   NSLog("[OpWifiUtils] [DEBUG] configured.contains(\(ssid)) = \(configured.contains(ssid))")
-      // }
-    #endif
-    
+    Quick visibility: is there a stored profile right now?
+    NEHotspotConfigurationManager.shared.getConfiguredSSIDs { configured in
+      NSLog("[OpWifiUtils] [DEBUG] configured SSIDs: \(configured)")
+      NSLog("[OpWifiUtils] [DEBUG] configured.contains(\(ssid)) = \(configured.contains(ssid))")
+    }
 
     let runApply = {
       NEHotspotConfigurationManager.shared.apply(config) { error in
